@@ -1,14 +1,14 @@
-"""IT之家 科技新闻抓取."""
+"""从 IT之家公开 RSS 订阅源读取科技新闻."""
 
 import logging
 from typing import List
+from xml.etree import ElementTree
 
 import requests
-from bs4 import BeautifulSoup
 
 logger = logging.getLogger(__name__)
 
-IT_HOME_URL = "https://www.ithome.com/"
+IT_HOME_RSS = "https://www.ithome.com/rss/"
 BLOCK_WORDS = ["下载", "合集", "大全", "立即下载", "固件", "壁纸", "主题", "字体"]
 REQUEST_TIMEOUT = 15
 TARGET_COUNT = 10
@@ -16,43 +16,34 @@ MIN_TITLE_LENGTH = 10
 
 
 def fetch_ithome() -> List[str]:
-    """抓取 IT之家 首页科技新闻 TOP 10."""
+    """按订阅源顺序返回最多 10 条标题."""
     try:
-        headers = {
-            "User-Agent": (
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                "AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36"
-            )
-        }
-        resp = requests.get(IT_HOME_URL, headers=headers, timeout=REQUEST_TIMEOUT)
-        resp.encoding = "utf-8"
-        soup = BeautifulSoup(resp.text, "html.parser")
+        resp = requests.get(IT_HOME_RSS, timeout=REQUEST_TIMEOUT)
+        resp.raise_for_status()
+        root = ElementTree.fromstring(resp.content)
 
-        seen: set = set()
+        seen: set[str] = set()
         news: List[str] = []
+        for item in root.findall("./channel/item"):
+            title = " ".join(item.findtext("title", "").split())
+            link = item.findtext("link", "").strip()
+            if len(title) < MIN_TITLE_LENGTH or any(w in title for w in BLOCK_WORDS):
+                continue
 
-        for a in soup.select("a[href]"):
-            href = a.get("href", "")
-            if "/0/" not in href:
+            key = link or title
+            if key in seen:
                 continue
-            title = a.get_text(strip=True)
-            if not title or len(title) < MIN_TITLE_LENGTH:
-                continue
-            if any(w in title for w in BLOCK_WORDS):
-                continue
-            if href in seen:
-                continue
-            seen.add(href)
+            seen.add(key)
             news.append(f"• {title}")
             if len(news) >= TARGET_COUNT:
                 break
 
-        logger.info("IT之家 抓取完成，获取 %d 条", len(news))
+        logger.info("IT之家 RSS 获取 %d 条", len(news))
         return news if news else ["暂无内容"]
 
     except requests.RequestException as e:
-        logger.error("IT之家 抓取失败: %s", e)
+        logger.error("IT之家 RSS 请求失败: %s", e)
         return [f"抓取失败: {e}"]
-    except Exception as e:
-        logger.exception("IT之家 未知错误")
-        return [f"未知错误: {e}"]
+    except ElementTree.ParseError as e:
+        logger.error("IT之家 RSS 解析失败: %s", e)
+        return ["IT之家订阅源格式异常，请检查日志"]
