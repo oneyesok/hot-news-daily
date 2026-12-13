@@ -118,11 +118,12 @@ source .venv/bin/activate  # Windows: .venv\Scripts\activate
 # 安装依赖
 pip install -r requirements.txt
 
-# 配置环境变量
-cp .env.example .env
-# 编辑 .env 填入真实邮箱和授权码
+# 预览：仍抓取实时标题，但不需要 SMTP 配置，也不会发送邮件
+python run.py --dry-run
 
-# 运行
+# 正式发送：先参考 .env.example 将下列变量设在运行程序的环境中
+# SENDER_EMAIL、SMTP_PASSWORD、RECEIVER_EMAIL
+# 程序不会自动读取 .env 文件
 python run.py
 
 # 运行测试
